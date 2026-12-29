@@ -57,6 +57,16 @@ GOOGLE_CLIENT_SECRET:
 ./bin/dev
 ```
 
+### Worktrees de desenvolvimento
+
+Para trabalhar em várias issues em paralelo (por exemplo, uma por agente de IA), crie um worktree isolado:
+
+```bash
+bin/setup_worktree nome-da-issue [branch]
+```
+
+Isso cria `../dreams-saas-template-nome-da-issue` com banco de dados, dependências e portas próprias, e já o deixa pronto para uso. Dentro dele, `./bin/dev` sobe em uma porta própria (indicada ao final do script) sem conflitar com o checkout principal. Sem argumentos, o mesmo script prepara o worktree em que você já está.
+
 ## Personalização
 
 ### Renomeação do Projeto

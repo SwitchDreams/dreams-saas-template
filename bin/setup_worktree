@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Set up a git worktree for isolated development: own database, dependencies
+# and ports, so multiple worktrees (and the main checkout) can run in parallel.
+#
+# Usage:
+#   bin/setup_worktree <name> [branch]  # from the main checkout:
+#                                       #   creates ../dreams-saas-template-<name> and sets it up
+#   bin/setup_worktree                  # from inside a worktree: sets up the current one
+#
+# After setup, plain `bin/dev` works: RAILS_PORT and VITE_RUBY_PORT come from
+# the .env written here (loaded by foreman), and the database names derive
+# from the directory name via config/database.yml.
+
+say() { printf "\033[32m==> %s\033[0m\n" "$*"; }
+
+git_common_dir() { git rev-parse --path-format=absolute --git-common-dir; }
+
+in_worktree() {
+  [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git_common_dir)" ]
+}
+
+main_root() { dirname "$(git_common_dir)"; }
+
+first_free_port_from() {
+  local port=$1
+  while lsof -i tcp:"$port" -sTCP:LISTEN >/dev/null 2>&1; do
+    port=$((port + 1))
+  done
+  echo "$port"
+}
+
+if [ $# -gt 0 ]; then
+  if in_worktree; then
+    echo "error: already inside a worktree — run 'bin/setup_worktree' with no args to set it up" >&2
+    exit 1
+  fi
+
+  name=$1
+  branch=${2:-$name}
+  path="../$(basename "$(git rev-parse --show-toplevel)")-$name"
+
+  say "Creating worktree $path (branch: $branch)"
+  if git show-ref --verify --quiet "refs/heads/$branch"; then
+    git worktree add "$path" "$branch"
+  else
+    git worktree add "$path" -b "$branch"
+  fi
+
+  cd "$path"
+fi
+
+if ! in_worktree; then
+  echo "error: not in a worktree — from the main checkout use: bin/setup_worktree <name> [branch]" >&2
+  exit 1
+fi
+
+name=$(basename "$(git rev-parse --show-toplevel)")
+
+# Local-only config lives outside git: bring it over from the main checkout.
+for file in config/application.yml .env; do
+  if [ ! -f "$file" ] && [ -f "$(main_root)/$file" ]; then
+    say "Copying $file from the main checkout"
+    cp "$(main_root)/$file" "$file"
+  fi
+done
+
+say "Installing dependencies (bundle + pnpm)"
+bundle install --quiet
+pnpm install
+
+say "Preparing database"
+bin/rails db:prepare
+
+# Stable ports per worktree name: web 3100-3399, Vite 3500-3799.
+# Falls forward to the next free port when one is taken.
+n=$(printf '%s' "$name" | cksum | cut -d' ' -f1)
+web_port=$(first_free_port_from $((3100 + n % 300)))
+vite_port=$(first_free_port_from $((3500 + n % 300)))
+
+say "Writing .env (RAILS_PORT=$web_port, VITE_RUBY_PORT=$vite_port)"
+# Replace only the port keys so any other keys already in .env are kept.
+grep -vE '^(RAILS_PORT|VITE_RUBY_PORT)=' .env > .env.tmp 2>/dev/null || true
+printf 'RAILS_PORT=%s\nVITE_RUBY_PORT=%s\n' "$web_port" "$vite_port" >> .env.tmp
+mv .env.tmp .env
+
+say "Done! Start with: bin/dev  →  http://localhost:$web_port"
