@@ -1,3 +1,13 @@
+<%
+  # Main checkout keeps dreams_saas_template_development / dreams_saas_template_test;
+  # each git worktree (see bin/setup_worktree) has a .git *file* instead of a
+  # directory and gets its own databases, named after its directory.
+  suffix = if File.file?(Rails.root.join(".git"))
+    "_#{File.basename(Rails.root).downcase.gsub(/[^a-z0-9]/, "_")}"
+  else
+    ""
+  end
+%>
 default: &default
   adapter: postgresql
   encoding: unicode
@@ -8,11 +18,11 @@ default: &default
 
 development:
   <<: *default
-  database: dreams_saas_template_development
+  database: dreams_saas_template_development<%= suffix %>
 
 test:
   <<: *default
-  database: dreams_saas_template_test
+  database: dreams_saas_template_test<%= suffix %>
 
 production: &production
   <<: *default
